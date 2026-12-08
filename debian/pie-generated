@@ -1,0 +1,10 @@
+debian/build/obj/bash/bash-3.2/parse.c
+debian/build/obj/bash/bash-3.2/parse.h
+debian/build/obj/gen/ostype.h
+debian/build/obj/gen/y.tab.h
+debian/build/src/bash-3.2/builtins/builtext.h
+debian/build/src/bash-3.2/builtins/builtins.c
+debian/build/src/bashbug
+debian/build/src/pathnames.h
+debian/build/src/syntax.c
+debian/build/src/version.h

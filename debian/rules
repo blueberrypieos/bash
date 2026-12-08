@@ -1,0 +1,304 @@
+#!/usr/bin/make -f
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+
+ifneq ($(shell pwd -P | LC_ALL=C awk '!/^[A-Za-z0-9\/._+~-]+$$/ { bad = 1 } END { print ((bad || NR != 1) ? "bad" : "ok") }'),ok)
+$(error debian/rules: the path of the tree may have only letters, digits and /._+~-: $(CURDIR))
+endif
+ifneq ($(CURDIR),$(shell pwd -P))
+$(error debian/rules: make does not see the path of the tree as the shell does)
+endif
+ifneq ($(shell test -L debian -o -L debian/build -o -L debian/files.new && echo link; \
+	test -d debian/build && find debian/build -mindepth 1 -maxdepth 1 -type l; \
+	test -d debian/build/pie && find debian/build/pie -mindepth 1 -type l \( -xtype d -o \
+		\( ! -path debian/build/pie/bin/install_name_tool ! -path debian/build/pie/bin/otool \) \)),)
+$(error debian/rules: debian, debian/build or something rules.mk writes in it is a symlink)
+endif
+
+include /usr/share/pietoolchain/rules.mk
+
+SRC := $(W)/src
+export PIE_REPRO_SOURCE := $(SRC)
+export PIE_REPRO_OBJROOT := $(OBJ)
+B := $(SRC)/bash-3.2
+GEN := $(OBJ)/gen
+HOST_CC := /usr/bin/cc
+HOST_FLAGS := -std=gnu99 -I$(SRC) -I$(B) -I$(B)/include
+BUILTIN_DEFS := alias bind break builtin caller cd colon command declare echo enable \
+	eval getopts exec exit fc fg_bg hash help history jobs kill let read return set \
+	setattr shift source suspend test times trap type ulimit umask wait reserved \
+	pushd shopt printf complete
+
+$(W)/.copied:
+	rm -rf $(SRC) && mkdir -p $(SRC) $(OBJ)/host
+	cd $(SRCROOT) && find . \( -path ./debian -o -path ./.pc -o -path ./.git \
+		-o -path ./bash.xcodeproj -o -path ./bashrc -o -path ./bashbug \
+		-o -path ./config.h -o -path ./pathnames.h -o -path ./version.h \
+		-o -path ./syntax.c -o -path ./bash-3.2/builtins/builtins.c \
+		-o -path ./bash-3.2/builtins/builtext.h \) -prune -o \
+		! -type d -exec cp -a --parents -t $(SRC) -- {} +
+	cd $(SRC) && find . -type l -exec sh -c 's=$$(pwd -P); for l; do case "$$(realpath -m -- "$$l")" in "$$s"|"$$s"/*) ;; *) echo "debian/rules: $$l leads outside the copy" >&2; exit 1;; esac; done' sh {} +
+	touch $@
+
+$(W)/.prepared: $(W)/.copied debian/config.h
+	cp debian/config.h $(SRC)/config.h
+	$(HOST_CC) $(HOST_FLAGS) -DCROSS_COMPILING $(B)/builtins/mkbuiltins.c -o $(OBJ)/host/mkbuiltins
+	$(HOST_CC) $(HOST_FLAGS) $(B)/mksyntax.c -o $(OBJ)/host/mksyntax
+	cd $(B)/builtins && $(OBJ)/host/mkbuiltins -externfile builtext.h \
+		-structfile builtins.c -noproduction $(addsuffix .def,$(BUILTIN_DEFS))
+	$(OBJ)/host/mksyntax -o $(SRC)/syntax.c
+	sed 's|@DEBUGGER_START_FILE@|/usr/local/share/bashdb/bashdb-main.inc|g' $(B)/pathnames.h.in > $(SRC)/pathnames.h
+	printf '1\n' > $(SRC)/.build
+	cd $(SRC) && /bin/sh $(B)/support/mkversion.sh -d 3.2 -p 57 -s release -S $(B) -o version.h
+	touch $@
+
+install: $(W)/.prepared
+	$(MAKE) -f debian/rules SRCROOT=$(SRC) install-project
+
+ifneq ($(filter install-project,$(MAKECMDGOALS)),)
+
+TOOLS := bash
+bash_SRCS := \
+	syntax.c \
+	bash-3.2/shell.c \
+	bash-3.2/general.c \
+	bash-3.2/siglist.c \
+	bash-3.2/alias.c \
+	bash-3.2/array.c \
+	bash-3.2/arrayfunc.c \
+	bash-3.2/bashhist.c \
+	bash-3.2/bashline.c \
+	bash-3.2/bracecomp.c \
+	bash-3.2/braces.c \
+	bash-3.2/builtins/alias.c \
+	bash-3.2/builtins/bashgetopt.c \
+	bash-3.2/builtins/bind.c \
+	bash-3.2/builtins/break.c \
+	bash-3.2/builtins/builtin.c \
+	bash-3.2/builtins/builtins.c \
+	bash-3.2/builtins/caller.c \
+	bash-3.2/builtins/cd.c \
+	bash-3.2/builtins/colon.c \
+	bash-3.2/builtins/command.c \
+	bash-3.2/builtins/common.c \
+	bash-3.2/builtins/complete.c \
+	bash-3.2/builtins/declare.c \
+	bash-3.2/builtins/echo.c \
+	bash-3.2/builtins/enable.c \
+	bash-3.2/builtins/eval.c \
+	bash-3.2/builtins/evalfile.c \
+	bash-3.2/builtins/evalstring.c \
+	bash-3.2/builtins/exec.c \
+	bash-3.2/builtins/exit.c \
+	bash-3.2/builtins/fc.c \
+	bash-3.2/builtins/fg_bg.c \
+	bash-3.2/builtins/getopt.c \
+	bash-3.2/builtins/getopts.c \
+	bash-3.2/builtins/hash.c \
+	bash-3.2/builtins/help.c \
+	bash-3.2/builtins/history.c \
+	bash-3.2/builtins/jobs.c \
+	bash-3.2/builtins/kill.c \
+	bash-3.2/builtins/let.c \
+	bash-3.2/builtins/printf.c \
+	bash-3.2/builtins/pushd.c \
+	bash-3.2/builtins/read.c \
+	bash-3.2/builtins/return.c \
+	bash-3.2/builtins/set.c \
+	bash-3.2/builtins/setattr.c \
+	bash-3.2/builtins/shift.c \
+	bash-3.2/builtins/shopt.c \
+	bash-3.2/builtins/source.c \
+	bash-3.2/builtins/suspend.c \
+	bash-3.2/builtins/test.c \
+	bash-3.2/builtins/times.c \
+	bash-3.2/builtins/trap.c \
+	bash-3.2/builtins/type.c \
+	bash-3.2/builtins/ulimit.c \
+	bash-3.2/builtins/umask.c \
+	bash-3.2/builtins/wait.c \
+	bash-3.2/copy_cmd.c \
+	bash-3.2/dispose_cmd.c \
+	bash-3.2/error.c \
+	bash-3.2/eval.c \
+	bash-3.2/execute_cmd.c \
+	bash-3.2/expr.c \
+	bash-3.2/findcmd.c \
+	bash-3.2/flags.c \
+	bash-3.2/hashcmd.c \
+	bash-3.2/hashlib.c \
+	bash-3.2/input.c \
+	bash-3.2/jobs.c \
+	bash-3.2/list.c \
+	bash-3.2/locale.c \
+	bash-3.2/mailcheck.c \
+	bash-3.2/make_cmd.c \
+	bash-3.2/parse.y \
+	bash-3.2/pathexp.c \
+	bash-3.2/pcomplete.c \
+	bash-3.2/pcomplib.c \
+	bash-3.2/print_cmd.c \
+	bash-3.2/redir.c \
+	bash-3.2/sig.c \
+	bash-3.2/stringlib.c \
+	bash-3.2/subst.c \
+	bash-3.2/test.c \
+	bash-3.2/trap.c \
+	bash-3.2/unwind_prot.c \
+	bash-3.2/variables.c \
+	bash-3.2/version.c \
+	bash-3.2/xmalloc.c
+
+bash_DIR := \
+	bin
+
+bash_LIBS := \
+	-lintl \
+	-lreadline \
+	-lsh \
+	-lglob \
+	-lncursesw
+
+bash_MANS := \
+	bash-3.2/doc/bashbug.1:man1 \
+	bash-3.2/doc/bash.1:man1
+
+intl_SRCS := \
+	bash-3.2/lib/intl/bindtextdom.c \
+	bash-3.2/lib/intl/dcgettext.c \
+	bash-3.2/lib/intl/dcigettext.c \
+	bash-3.2/lib/intl/dcngettext.c \
+	bash-3.2/lib/intl/dgettext.c \
+	bash-3.2/lib/intl/dngettext.c \
+	bash-3.2/lib/intl/explodename.c \
+	bash-3.2/lib/intl/finddomain.c \
+	bash-3.2/lib/intl/gettext.c \
+	bash-3.2/lib/intl/l10nflist.c \
+	bash-3.2/lib/intl/loadmsgcat.c \
+	bash-3.2/lib/intl/localcharset.c \
+	bash-3.2/lib/intl/localealias.c \
+	bash-3.2/lib/intl/localename.c \
+	bash-3.2/lib/intl/log.c \
+	bash-3.2/lib/intl/ngettext.c \
+	bash-3.2/lib/intl/plural-exp.c \
+	bash-3.2/lib/intl/plural.c \
+	bash-3.2/lib/intl/textdomain.c
+
+readline_SRCS := \
+	bash-3.2/lib/readline/bind.c \
+	bash-3.2/lib/readline/callback.c \
+	bash-3.2/lib/readline/compat.c \
+	bash-3.2/lib/readline/complete.c \
+	bash-3.2/lib/readline/display.c \
+	bash-3.2/lib/readline/funmap.c \
+	bash-3.2/lib/readline/histexpand.c \
+	bash-3.2/lib/readline/histfile.c \
+	bash-3.2/lib/readline/history.c \
+	bash-3.2/lib/readline/histsearch.c \
+	bash-3.2/lib/readline/input.c \
+	bash-3.2/lib/readline/isearch.c \
+	bash-3.2/lib/readline/keymaps.c \
+	bash-3.2/lib/readline/kill.c \
+	bash-3.2/lib/readline/macro.c \
+	bash-3.2/lib/readline/mbutil.c \
+	bash-3.2/lib/readline/misc.c \
+	bash-3.2/lib/readline/nls.c \
+	bash-3.2/lib/readline/parens.c \
+	bash-3.2/lib/readline/readline.c \
+	bash-3.2/lib/readline/rltty.c \
+	bash-3.2/lib/readline/savestring.c \
+	bash-3.2/lib/readline/search.c \
+	bash-3.2/lib/readline/signals.c \
+	bash-3.2/lib/readline/terminal.c \
+	bash-3.2/lib/readline/text.c \
+	bash-3.2/lib/readline/tilde.c \
+	bash-3.2/lib/readline/undo.c \
+	bash-3.2/lib/readline/util.c \
+	bash-3.2/lib/readline/vi_keymap.c \
+	bash-3.2/lib/readline/vi_mode.c \
+	bash-3.2/lib/readline/xmalloc.c
+
+sh_SRCS := \
+	bash-3.2/lib/sh/eaccess.c \
+	bash-3.2/lib/sh/fmtulong.c \
+	bash-3.2/lib/sh/fmtumax.c \
+	bash-3.2/lib/sh/getenv.c \
+	bash-3.2/lib/sh/itos.c \
+	bash-3.2/lib/sh/mailstat.c \
+	bash-3.2/lib/sh/makepath.c \
+	bash-3.2/lib/sh/netconn.c \
+	bash-3.2/lib/sh/netopen.c \
+	bash-3.2/lib/sh/oslib.c \
+	bash-3.2/lib/sh/pathcanon.c \
+	bash-3.2/lib/sh/pathphys.c \
+	bash-3.2/lib/sh/setlinebuf.c \
+	bash-3.2/lib/sh/shmatch.c \
+	bash-3.2/lib/sh/shquote.c \
+	bash-3.2/lib/sh/shtty.c \
+	bash-3.2/lib/sh/spell.c \
+	bash-3.2/lib/sh/strindex.c \
+	bash-3.2/lib/sh/stringlist.c \
+	bash-3.2/lib/sh/stringvec.c \
+	bash-3.2/lib/sh/strnlen.c \
+	bash-3.2/lib/sh/strtoimax.c \
+	bash-3.2/lib/sh/strtoumax.c \
+	bash-3.2/lib/sh/strtrans.c \
+	bash-3.2/lib/sh/timeval.c \
+	bash-3.2/lib/sh/tmpfile.c \
+	bash-3.2/lib/sh/wcsdup.c \
+	bash-3.2/lib/sh/winsize.c \
+	bash-3.2/lib/sh/xstrchr.c \
+	bash-3.2/lib/sh/zcatfd.c \
+	bash-3.2/lib/sh/zread.c \
+	bash-3.2/lib/sh/zwrite.c
+
+glob_SRCS := \
+	bash-3.2/lib/glob/glob.c \
+	bash-3.2/lib/glob/smatch.c \
+	bash-3.2/lib/glob/strmatch.c \
+	bash-3.2/lib/glob/xmbsrtowcs.c
+
+PROJECT_FLAGS := -std=gnu99 -DM_UNIX -DIN_LIBINTL '-DLIBDIR="/usr/libdata"' \
+	'-DLOCALEDIR="/usr/share/locale"' '-DLOCALE_ALIAS_PATH="/usr/share/locale"' \
+	'-DPACKAGE="BASH"' -DSSH_SOURCE_BASHRC '-DCONF_VENDOR="pie"' \
+	-DMACOSX -DSHELL -DHAVE_CONFIG_H '-DCONF_HOSTTYPE="arm64"' -I$(GEN) -I$(SRCROOT) -I$(B) -I$(B)/include -I$(B)/lib
+TOOLS_CFLAGS += $(PROJECT_FLAGS)
+TOOLS_LDFLAGS := -L$(OBJ)
+LIBS := intl readline sh glob
+
+$(OBJ)/lib/%.o: $(SRCROOT)/%.c $(GEN)/ostype.h
+	@mkdir -p $(dir $@)
+	$(CC) $(BASE_CFLAGS) $(PROJECT_FLAGS) -I$(SYSROOT)/usr/include/ncursesw -c $< -o $@
+define library
+$(OBJ)/lib$(1).a: $(patsubst %.c,$(OBJ)/lib/%.o,$($(1)_SRCS))
+	$$(LIBTOOL) -static -o $$@ $$^
+endef
+$(foreach l,$(LIBS),$(eval $(call library,$(l))))
+
+$(GEN)/ostype.h:
+	@mkdir -p $(GEN)
+	printf '#ifndef __OSTYPE__\n#define __OSTYPE__\n\n#define OSTYPE "darwin25"\n#endif\n' > $@
+$(GEN)/y.tab.h: $(OBJ)/bash/bash-3.2/parse.c
+	@mkdir -p $(GEN)
+	cp $(OBJ)/bash/bash-3.2/parse.h $@
+
+include $(PIETOOLCHAIN)/tools.mk
+$(bash_OBJS): $(GEN)/y.tab.h $(GEN)/ostype.h
+$(OBJ)/bin/bash: $(patsubst %,$(OBJ)/lib%.a,$(LIBS))
+
+BASHBUG_CFLAGS = $(subst ",\\\",$(subst $(SRC),/usr/src/pie/src,$(subst $(OBJ),/usr/src/pie/obj,$(subst $(SYSROOT),$(SDK),$(TOOLS_BASE_CFLAGS)))))
+quote = '$(subst ','"'"',$(1))'
+$(SRCROOT)/bashbug: $(B)/support/bashbug.sh
+	sed -e 's%!MACHINE!%arm64%' -e 's%!OS!%darwin25%' \
+		-e $(call quote,s%!CFLAGS!%$(BASHBUG_CFLAGS)%) -e 's%!CC!%clang%' \
+		-e 's%!RELEASE!%3.2%' -e 's%!PATCHLEVEL!%57%' \
+		-e 's%!MACHTYPE!%arm64-pie-darwin25%' -e 's%!RELSTATUS!%release%' $< > $@
+
+install-project: install-tools $(SRCROOT)/bashbug
+	install -d $(ROOT)/usr/bin $(ROOT)/etc
+	install -m 755 $(SRCROOT)/bashbug $(ROOT)/usr/bin/bashbug
+	install -m 444 debian/bashrc $(ROOT)/etc/bashrc
+
+endif
+
+.PHONY: install install-project

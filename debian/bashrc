@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+
+case $- in
+    *i*)
+        PS1='[\u@\h \W]\$ '
+        builtin shopt -s checkwinsize
+        if test -n "${TERM_PROGRAM-}" && test -r "/etc/bashrc_${TERM_PROGRAM}"; then
+            builtin source "/etc/bashrc_${TERM_PROGRAM}"
+        fi
+        ;;
+esac

@@ -1,0 +1,7 @@
+bash-3.2/builtins/builtext.h
+bash-3.2/builtins/builtins.c
+bashbug
+config.h
+pathnames.h
+syntax.c
+version.h

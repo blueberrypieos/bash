@@ -1,0 +1,17 @@
+Source: bash
+Section: shells
+Priority: optional
+Maintainer: Maxwell <maxwell@blueberrypieos.com>
+Build-Depends: pietoolchain-host (>= 0.3.3), pietoolchain-sdk (>= 0.3.1),
+ bison:native, libncursesw-dev (>= 6.6+ds1-1)
+Standards-Version: 4.7.4
+Homepage: https://www.gnu.org/software/bash/
+Vcs-Git: https://github.com/blueberrypieos/bash.git -b blueberry-pie-os/latest
+Vcs-Browser: https://github.com/blueberrypieos/bash
+Rules-Requires-Root: no
+
+Package: bash
+Architecture: darwin-arm64
+Depends: libsystem (>= 1356-3), libncursesw (>= 6.6+ds1-1)
+Description: GNU Bourne Again SHell
+ bash-144 from GNU Bash 3.2.
